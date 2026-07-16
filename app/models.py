@@ -81,7 +81,7 @@ class Node(Base):
     match_score = Column(Float, nullable=True)
 
     version = relationship("DocumentVersion", back_populates="nodes")
-    children = relationship("Node", backref="parent", remote_side=[id])
+    parent = relationship("Node", remote_side=[id], backref="children")
 
 
 class Selection(Base):
