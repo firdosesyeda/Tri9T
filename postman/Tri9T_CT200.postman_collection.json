@@ -1,0 +1,115 @@
+{
+  "info": {
+    "name": "Tri9T CT-200 Document Intelligence API",
+    "description": "Ingestion, browsing, versioning/diff, selection, LLM generation, and staleness retrieval for the CardioTrack CT-200 manual pipeline.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000" },
+    { "key": "document_id", "value": "" },
+    { "key": "node_id", "value": "" },
+    { "key": "selection_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Ingest v1",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/documents/CT-200 Manual/ingest",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "file", "type": "file", "src": "data/ct200_manual_v1.pdf" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Ingest v2 (re-ingestion, same document name)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/documents/CT-200 Manual/ingest",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "file", "type": "file", "src": "data/ct200_manual_v2.pdf" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. List documents",
+      "request": { "method": "GET", "url": "{{base_url}}/documents" }
+    },
+    {
+      "name": "4. Browse top-level sections (latest)",
+      "request": { "method": "GET", "url": "{{base_url}}/documents/{{document_id}}/sections" }
+    },
+    {
+      "name": "5. Browse top-level sections (version=1)",
+      "request": { "method": "GET", "url": "{{base_url}}/documents/{{document_id}}/sections?version=1" }
+    },
+    {
+      "name": "6. Get node detail",
+      "request": { "method": "GET", "url": "{{base_url}}/nodes/{{node_id}}" }
+    },
+    {
+      "name": "7. Search nodes",
+      "request": { "method": "GET", "url": "{{base_url}}/documents/{{document_id}}/search?q=Error Codes&version=1" }
+    },
+    {
+      "name": "8. Diff a node (v1 -> latest)",
+      "request": { "method": "GET", "url": "{{base_url}}/nodes/{{node_id}}/diff" }
+    },
+    {
+      "name": "9. Create selection (version-pinned)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/selections",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"error-code-qa\",\n  \"document_id\": \"{{document_id}}\",\n  \"node_ids\": [\"{{node_id}}\"]\n}"
+        }
+      }
+    },
+    {
+      "name": "10. Get selection",
+      "request": { "method": "GET", "url": "{{base_url}}/selections/{{selection_id}}" }
+    },
+    {
+      "name": "11. Generate QA test cases",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/generate",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"selection_id\": \"{{selection_id}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "12. Force-regenerate",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{base_url}}/generate",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"selection_id\": \"{{selection_id}}\",\n  \"force_regenerate\": true\n}"
+        }
+      }
+    },
+    {
+      "name": "13. Retrieve generations by selection_id (shows staleness)",
+      "request": { "method": "GET", "url": "{{base_url}}/generations?selection_id={{selection_id}}" }
+    },
+    {
+      "name": "14. Retrieve generations by node_id",
+      "request": { "method": "GET", "url": "{{base_url}}/generations?node_id={{node_id}}" }
+    }
+  ]
+}
