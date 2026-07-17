@@ -1,33 +1,35 @@
 """
 LLM-powered test case generation.
 
-Design decisions (see APPROACH.md, "LLM prompt design + structured-output
-strategy" for the full writeup):
+Supports two providers, selected via config.LLM_PROVIDER:
+  - "openai"    (default) — uses OpenAI Chat Completions API (gpt-4o)
+  - "anthropic"           — uses Anthropic Messages API (claude-sonnet-4-6)
 
+Design decisions:
 - The model is instructed to return ONLY a JSON object matching a fixed
   schema (no prose, no markdown fences). We still defensively strip code
-  fences before parsing, because "ignore formatting instructions" is a
-  well-known failure mode of smaller/free-tier models.
+  fences before parsing.
 - The raw response is validated against `schemas.TestCaseList` (Pydantic).
-  If parsing or validation fails, we do NOT silently drop the problem: we
-  send one corrective follow-up turn quoting the validation error and
-  asking for a corrected JSON-only response, up to LLM_MAX_RETRIES times.
-- If all retries are exhausted, generation is recorded with status="failed"
-  and the validation error, rather than either (a) crashing the request with
-  a bare 500, or (b) inventing/backfilling fake test cases to make the
-  response "look" successful. A failed generation is still visible via the
-  retrieval API -- silently losing the fact an attempt was made would be
-  worse than surfacing the failure.
+  If parsing or validation fails, we send one corrective follow-up turn
+  quoting the validation error, up to LLM_MAX_RETRIES times.
+- If all retries are exhausted, generation is recorded with status="failed".
 """
 from __future__ import annotations
 
 import json
 import re
+import time
 
 import httpx
 from pydantic import ValidationError
 
-from app.config import ANTHROPIC_API_KEY, ANTHROPIC_MODEL, LLM_MAX_RETRIES
+from app.config import (
+    LLM_PROVIDER,
+    GROQ_API_KEY, GROQ_MODEL,
+    OPENAI_API_KEY, OPENAI_MODEL,
+    ANTHROPIC_API_KEY, ANTHROPIC_MODEL,
+    LLM_MAX_RETRIES,
+)
 from app.schemas import TestCaseList
 
 SYSTEM_PROMPT = """You are a senior QA engineer for a regulated home medical device \
@@ -67,6 +69,68 @@ def _strip_fences(text: str) -> str:
     return text
 
 
+# ── Groq ─────────────────────────────────────────────────────────────────────
+
+def _call_groq(messages: list[dict]) -> str:
+    if not GROQ_API_KEY:
+        raise LLMGenerationError("GROQ_API_KEY is not set in the environment.")
+    resp = httpx.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": GROQ_MODEL,
+            "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + messages,
+            "max_tokens": 1500,
+            "temperature": 0.2,
+        },
+        timeout=60.0,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    return data["choices"][0]["message"]["content"]
+
+
+# ── OpenAI ───────────────────────────────────────────────────────────────────
+
+def _call_openai(messages: list[dict]) -> str:
+    if not OPENAI_API_KEY:
+        raise LLMGenerationError("OPENAI_API_KEY is not set in the environment.")
+    for attempt in range(3):
+        resp = httpx.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {OPENAI_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": OPENAI_MODEL,
+                "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + messages,
+                "max_tokens": 1500,
+                "temperature": 0.2,
+            },
+            timeout=60.0,
+        )
+        if resp.status_code == 429:
+            wait = int(resp.headers.get("retry-after", 10))
+            print(f"  [OpenAI] 429 rate-limited, waiting {wait}s (attempt {attempt+1}/3)...")
+            time.sleep(wait)
+            continue
+        if resp.status_code == 402 or (resp.status_code == 429 and "quota" in resp.text.lower()):
+            raise LLMGenerationError(
+                "OpenAI quota exhausted. Please check your billing at https://platform.openai.com/usage",
+                last_raw_response=resp.text,
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        return data["choices"][0]["message"]["content"]
+    raise LLMGenerationError("OpenAI returned 429 Too Many Requests after 3 retries. Try again later.")
+
+
+# ── Anthropic ─────────────────────────────────────────────────────────────────
+
 def _call_anthropic(messages: list[dict]) -> str:
     if not ANTHROPIC_API_KEY:
         raise LLMGenerationError("ANTHROPIC_API_KEY is not set in the environment.")
@@ -91,6 +155,18 @@ def _call_anthropic(messages: list[dict]) -> str:
     return "\n".join(text_blocks)
 
 
+# ── Dispatcher ────────────────────────────────────────────────────────────────
+
+def _call_llm(messages: list[dict]) -> str:
+    if LLM_PROVIDER == "anthropic":
+        return _call_anthropic(messages)
+    if LLM_PROVIDER == "openai":
+        return _call_openai(messages)
+    return _call_groq(messages)  # default
+
+
+# ── Main entry point ──────────────────────────────────────────────────────────
+
 def generate_test_cases(excerpt: str) -> tuple[TestCaseList, str, str]:
     """Returns (validated TestCaseList, prompt_used, last_raw_response).
     Raises LLMGenerationError if all retries are exhausted."""
@@ -100,7 +176,7 @@ def generate_test_cases(excerpt: str) -> tuple[TestCaseList, str, str]:
     last_err = None
 
     for attempt in range(LLM_MAX_RETRIES + 1):
-        raw = _call_anthropic(messages)
+        raw = _call_llm(messages)
         last_raw = raw
         cleaned = _strip_fences(raw)
         try:

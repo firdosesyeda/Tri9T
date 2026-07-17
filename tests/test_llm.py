@@ -5,17 +5,6 @@ import pytest
 from app import llm_client
 
 
-def _fake_response(text: str):
-    class _Resp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"content": [{"type": "text", "text": text}]}
-
-    return _Resp()
-
-
 VALID_JSON = json.dumps({
     "test_cases": [
         {
@@ -33,8 +22,8 @@ MALFORMED_JSON = "Sure! Here are some test cases:\n```json\n{not valid json"
 
 
 def test_generate_test_cases_success_path(monkeypatch):
-    monkeypatch.setattr(llm_client, "ANTHROPIC_API_KEY", "fake-key")
-    monkeypatch.setattr(llm_client, "_call_anthropic", lambda messages: VALID_JSON)
+    # Patch the dispatcher so the test is provider-agnostic
+    monkeypatch.setattr(llm_client, "_call_llm", lambda messages: VALID_JSON)
 
     validated, prompt, raw = llm_client.generate_test_cases("some excerpt")
     assert len(validated.test_cases) == 1
@@ -43,7 +32,6 @@ def test_generate_test_cases_success_path(monkeypatch):
 
 
 def test_generate_test_cases_retries_after_malformed_response_then_succeeds(monkeypatch):
-    monkeypatch.setattr(llm_client, "ANTHROPIC_API_KEY", "fake-key")
     calls = {"n": 0}
 
     def fake_call(messages):
@@ -52,22 +40,24 @@ def test_generate_test_cases_retries_after_malformed_response_then_succeeds(monk
             return MALFORMED_JSON
         return VALID_JSON
 
-    monkeypatch.setattr(llm_client, "_call_anthropic", fake_call)
+    monkeypatch.setattr(llm_client, "_call_llm", fake_call)
     validated, prompt, raw = llm_client.generate_test_cases("some excerpt")
     assert calls["n"] == 2
     assert len(validated.test_cases) == 1
 
 
 def test_generate_test_cases_raises_after_exhausting_retries(monkeypatch):
-    monkeypatch.setattr(llm_client, "ANTHROPIC_API_KEY", "fake-key")
     monkeypatch.setattr(llm_client, "LLM_MAX_RETRIES", 1)
-    monkeypatch.setattr(llm_client, "_call_anthropic", lambda messages: MALFORMED_JSON)
+    monkeypatch.setattr(llm_client, "_call_llm", lambda messages: MALFORMED_JSON)
 
     with pytest.raises(llm_client.LLMGenerationError):
         llm_client.generate_test_cases("some excerpt")
 
 
 def test_missing_api_key_raises_immediately(monkeypatch):
+    # Clear all provider keys so whichever provider is active raises
+    monkeypatch.setattr(llm_client, "GROQ_API_KEY", "")
+    monkeypatch.setattr(llm_client, "OPENAI_API_KEY", "")
     monkeypatch.setattr(llm_client, "ANTHROPIC_API_KEY", "")
     with pytest.raises(llm_client.LLMGenerationError):
         llm_client.generate_test_cases("some excerpt")

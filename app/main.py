@@ -5,7 +5,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from fastapi.responses import HTMLResponse
+
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
@@ -25,6 +28,24 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Tri9T CT-200 Document Intelligence API", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ---------------------------------------------------------------- Dashboard
+
+DASHBOARD_FILE = Path(__file__).resolve().parent.parent / "dashboard.html"
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def dashboard():
+    if DASHBOARD_FILE.exists():
+        return HTMLResponse(content=DASHBOARD_FILE.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h2>dashboard.html not found next to app/</h2>", status_code=404)
 
 
 # ---------------------------------------------------------------- Ingestion

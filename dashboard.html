@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tri9T CT-200 · Document Intelligence</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{
+    --bg:#0f1117;--surface:#1a1d27;--surface2:#22263a;--border:#2e3250;
+    --accent:#6c63ff;--accent2:#00d4aa;--danger:#ff4f6d;--warn:#f5a623;
+    --text:#e8eaf6;--muted:#7b82a8;--success:#00d4aa;
+  }
+  body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column}
+  header{background:linear-gradient(135deg,#1a1d27 0%,#22263a 100%);border-bottom:1px solid var(--border);padding:16px 32px;display:flex;align-items:center;gap:16px}
+  header h1{font-size:20px;font-weight:700;background:linear-gradient(90deg,#6c63ff,#00d4aa);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  header span{color:var(--muted);font-size:13px}
+  .status-dot{width:8px;height:8px;border-radius:50%;background:var(--success);animation:pulse 2s infinite;margin-left:auto}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .container{display:grid;grid-template-columns:300px 1fr;flex:1;gap:0}
+  .sidebar{background:var(--surface);border-right:1px solid var(--border);padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+  .main{padding:24px;overflow-y:auto;display:flex;flex-direction:column;gap:20px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px}
+  .card h2{font-size:14px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:14px}
+  .btn{padding:8px 16px;border-radius:8px;border:none;cursor:pointer;font-family:inherit;font-size:13px;font-weight:500;transition:all .2s}
+  .btn-primary{background:var(--accent);color:#fff} .btn-primary:hover{background:#7c75ff;transform:translateY(-1px)}
+  .btn-success{background:var(--accent2);color:#000} .btn-success:hover{opacity:.85;transform:translateY(-1px)}
+  .btn-outline{background:transparent;color:var(--text);border:1px solid var(--border)} .btn-outline:hover{border-color:var(--accent);color:var(--accent)}
+  .btn-sm{padding:5px 10px;font-size:12px}
+  input,select{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:9px 12px;border-radius:8px;font-family:inherit;font-size:13px;width:100%;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  label{font-size:12px;color:var(--muted);margin-bottom:4px;display:block}
+  .flex{display:flex;gap:8px;align-items:center}
+  .flex-col{display:flex;flex-direction:column;gap:8px}
+  .node-item{padding:10px 12px;border-radius:8px;border:1px solid var(--border);cursor:pointer;transition:all .15s;margin-bottom:6px}
+  .node-item:hover{border-color:var(--accent);background:rgba(108,99,255,.08)}
+  .node-item.selected{border-color:var(--accent);background:rgba(108,99,255,.15)}
+  .node-label{font-size:12px;font-weight:500}
+  .node-sub{font-size:11px;color:var(--muted);margin-top:2px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600}
+  .badge-ok{background:rgba(0,212,170,.15);color:var(--success)}
+  .badge-failed{background:rgba(255,79,109,.15);color:var(--danger)}
+  .badge-stale{background:rgba(245,166,35,.15);color:var(--warn)}
+  .badge-current{background:rgba(0,212,170,.15);color:var(--success)}
+  .badge-critical{background:rgba(255,79,109,.2);color:#ff4f6d}
+  .badge-high{background:rgba(245,166,35,.2);color:#f5a623}
+  .badge-medium{background:rgba(108,99,255,.2);color:#9c96ff}
+  .badge-low{background:rgba(100,100,130,.2);color:#aaa}
+  .tc-card{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:12px}
+  .tc-title{font-size:14px;font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+  .tc-section{font-size:12px;color:var(--muted);margin-top:6px}
+  .tc-section strong{color:var(--text);display:block;margin-bottom:2px}
+  .steps-list{list-style:none;counter-reset:step}
+  .steps-list li{counter-increment:step;padding:4px 0 4px 28px;font-size:12px;position:relative}
+  .steps-list li::before{content:counter(step);position:absolute;left:0;background:var(--accent);color:#fff;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700}
+  .diff-box{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:14px;font-size:13px}
+  .diff-changed{border-color:var(--warn)}
+  .diff-arrow{color:var(--accent);font-weight:700;margin:0 8px}
+  .section-list{display:flex;flex-direction:column;gap:4px}
+  .section-item{padding:8px 10px;border-radius:6px;border-left:3px solid transparent;cursor:pointer;transition:all .15s;font-size:13px}
+  .section-item:hover{background:rgba(108,99,255,.08);border-left-color:var(--accent)}
+  .section-item .num{color:var(--accent);font-size:11px;font-weight:600;margin-right:4px}
+  .alert{padding:10px 14px;border-radius:8px;font-size:13px;display:flex;gap:8px;align-items:center}
+  .alert-info{background:rgba(108,99,255,.1);border:1px solid rgba(108,99,255,.3)}
+  .alert-warn{background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.3)}
+  .loading{display:inline-block;width:16px;height:16px;border:2px solid rgba(108,99,255,.3);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:20px}
+  .tab{padding:10px 18px;cursor:pointer;font-size:13px;border-bottom:2px solid transparent;color:var(--muted);transition:all .2s}
+  .tab.active{color:var(--text);border-bottom-color:var(--accent)}
+  .tab-content{display:none}.tab-content.active{display:block}
+  #log{background:#0a0c14;border:1px solid var(--border);border-radius:8px;padding:12px;font-family:monospace;font-size:11px;color:#7fff8a;max-height:120px;overflow-y:auto}
+  .sel-chip{display:inline-flex;align-items:center;gap:4px;background:rgba(108,99,255,.2);border:1px solid var(--accent);border-radius:20px;padding:3px 10px;font-size:11px;margin:3px}
+  .sel-chip button{background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .stat-box{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:16px;text-align:center}
+  .stat-num{font-size:28px;font-weight:700;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .stat-label{font-size:12px;color:var(--muted);margin-top:4px}
+</style>
+</head>
+<body>
+<header>
+  <div style="width:32px;height:32px;background:linear-gradient(135deg,#6c63ff,#00d4aa);border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">T</div>
+  <div><h1>Tri9T CT-200 Document Intelligence</h1><span>QA Test Case Generator · Powered by Groq Llama 3.3</span></div>
+  <div class="status-dot" id="statusDot" title="API Status"></div>
+</header>
+
+<div class="container">
+<!-- SIDEBAR -->
+<div class="sidebar">
+  <div class="card" style="padding:14px">
+    <h2>Upload PDF</h2>
+    <div class="flex-col">
+      <div><label>Document Name</label><input id="docName" placeholder="CT-200 Manual" value="CT-200 Manual"></div>
+      <div><label>PDF File</label><input type="file" id="pdfFile" accept=".pdf" style="padding:6px"></div>
+      <button class="btn btn-primary" onclick="ingestDoc()">⬆ Ingest PDF</button>
+    </div>
+  </div>
+
+  <div class="card" style="padding:14px">
+    <h2>Documents</h2>
+    <div id="docList" style="display:flex;flex-direction:column;gap:6px">
+      <div style="color:var(--muted);font-size:12px">Loading...</div>
+    </div>
+    <button class="btn btn-outline" style="width:100%;margin-top:10px;font-size:12px" onclick="loadDocs()">↺ Refresh</button>
+  </div>
+
+  <div class="card" style="padding:14px">
+    <h2>Search</h2>
+    <div class="flex-col">
+      <input id="searchQ" placeholder="Search sections..." onkeydown="if(event.key==='Enter')doSearch()">
+      <button class="btn btn-outline" onclick="doSearch()" style="font-size:12px">🔍 Search</button>
+    </div>
+  </div>
+
+  <div class="card" style="padding:14px">
+    <h2>Selection</h2>
+    <div id="selChips" style="min-height:30px"></div>
+    <div class="flex-col" style="margin-top:8px">
+      <input id="selName" placeholder="Selection name" value="my-qa-selection" style="display:none">
+      <button class="btn btn-primary" onclick="autoGenerate()" id="autoGenBtn" style="width:100%;font-size:13px;font-weight:600">⚡ Auto Generate Test Cases</button>
+      <button class="btn btn-outline btn-sm" onclick="createSelection()" style="font-size:11px">Create Selection ID Only</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('sections')">📄 Sections</div>
+    <div class="tab" onclick="switchTab('results')">✅ Test Cases</div>
+    <div class="tab" onclick="switchTab('diff')">🔀 Diff</div>
+    <div class="tab" onclick="switchTab('generate')" style="display:none">⚡ Manual Generate</div>
+  </div>
+
+  <!-- SECTIONS TAB -->
+  <div class="tab-content active" id="tab-sections">
+    <div class="card">
+      <h2>Document Sections <span id="sectionCount" style="color:var(--accent)"></span></h2>
+      <div id="sectionList"><div style="color:var(--muted);font-size:13px">Select a document to browse sections.</div></div>
+    </div>
+  </div>
+
+  <!-- GENERATE TAB (Hidden/Manual fallback) -->
+  <div class="tab-content" id="tab-generate">
+    <div class="grid2">
+      <div class="stat-box"><div class="stat-num" id="statNodes">—</div><div class="stat-label">Nodes in Selection</div></div>
+      <div class="stat-box"><div class="stat-num" id="statGens">—</div><div class="stat-label">Generations Stored</div></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Generate QA Test Cases (Manual)</h2>
+      <div class="flex-col">
+        <div><label>Selection ID</label><input id="genSelId" placeholder="Selection ID"></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <label style="margin:0"><input type="checkbox" id="forceRegen" style="width:auto;margin-right:4px">Force Regenerate</label>
+        </div>
+        <button class="btn btn-primary" onclick="generate()" id="genBtn">⚡ Generate Test Cases</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:0">
+      <h2>Activity Log</h2>
+      <div id="log">Waiting for activity...</div>
+    </div>
+  </div>
+
+  <!-- RESULTS TAB -->
+  <div class="tab-content" id="tab-results">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <h2 style="margin:0">Generated Test Cases</h2>
+        <div class="flex" style="gap:8px">
+          <input id="genIdInput" placeholder="Generation ID" style="width:280px">
+          <button class="btn btn-outline btn-sm" onclick="loadGeneration()">Load</button>
+        </div>
+      </div>
+      <div id="tcList"><div style="color:var(--muted);font-size:13px">No test cases loaded. Generate or enter a Generation ID above.</div></div>
+    </div>
+  </div>
+
+  <!-- DIFF TAB -->
+  <div class="tab-content" id="tab-diff">
+    <div class="card">
+      <h2>Version Diff</h2>
+      <!-- Hidden input used internally by autoDiff() — user never types here -->
+      <input id="diffNodeId" style="display:none">
+      <input id="diffToVersion" style="display:none">
+      <div id="diffHint" style="display:flex;align-items:center;gap:12px;padding:14px;background:rgba(108,99,255,0.08);border:1px solid rgba(108,99,255,0.25);border-radius:8px;margin-bottom:14px">
+        <span style="font-size:22px">🔀</span>
+        <div>
+          <div style="font-size:13px;font-weight:600;color:var(--text)">How to compare versions</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">Go to the <strong style="color:var(--accent)">Sections</strong> tab → click the <strong style="color:var(--accent)">🔀 Diff</strong> button next to any section. The result will appear here automatically.</div>
+        </div>
+      </div>
+      <div id="diffResult"><div style="color:var(--muted);font-size:13px">No diff loaded yet — click 🔀 Diff next to a section.</div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+const API = 'http://127.0.0.1:8000';
+let selectedDoc = null;
+let selectedNodes = []; // {id, heading}
+let lastGenId = null;
+
+function log(msg){ const el=document.getElementById('log'); el.innerHTML += `\n> ${msg}`; el.scrollTop=el.scrollHeight; }
+function fmt(o){ return JSON.stringify(o,null,2); }
+
+async function req(method, path, body=null){
+  const opts = {method, headers:{'Content-Type':'application/json'}};
+  if(body) opts.body = JSON.stringify(body);
+  const r = await fetch(API+path, opts);
+  return r.json();
+}
+
+// Check API status
+async function checkStatus(){
+  try{ await fetch(API+'/documents'); document.getElementById('statusDot').style.background='var(--success)'; }
+  catch{ document.getElementById('statusDot').style.background='var(--danger)'; }
+}
+
+// Load documents
+async function loadDocs(){
+  const docs = await req('GET','/documents');
+  const el = document.getElementById('docList');
+  if(!docs.length){ el.innerHTML='<div style="color:var(--muted);font-size:12px">No documents yet. Upload a PDF.</div>'; return; }
+  el.innerHTML = docs.map(d=>`
+    <div class="node-item ${selectedDoc?.document_id===d.document_id?'selected':''}" onclick="selectDoc(${JSON.stringify(d).replace(/"/g,'&quot;')})">
+      <div class="node-label">📄 ${d.name}</div>
+      <div class="node-sub">${d.versions.length} version(s) · v${d.versions[d.versions.length-1]?.version_number}</div>
+    </div>`).join('');
+}
+
+function selectDoc(d){
+  selectedDoc = d;
+  loadDocs();
+  loadSections();
+  log(`Selected document: ${d.name} (${d.document_id})`);
+}
+
+async function loadSections(){
+  if(!selectedDoc) return;
+  const sections = await req('GET',`/documents/${selectedDoc.document_id}/sections`);
+  document.getElementById('sectionCount').textContent = `(${sections.length})`;
+  const el = document.getElementById('sectionList');
+  if(!sections.length){ el.innerHTML='<div style="color:var(--muted);font-size:13px">No sections found.</div>'; return; }
+  el.innerHTML = `<div class="section-list">${sections.map(s=>`
+    <div class="section-item" style="display:flex;justify-content:space-between;align-items:center" onclick="selectNode('${s.id}','${(s.numbering_label||'')+' '+s.heading}')">
+      <div>
+        <span class="num">${s.numbering_label||'§'}</span>${s.heading}
+        <span style="font-family:monospace;font-size:10px;color:var(--muted);margin-left:8px;background:rgba(255,255,255,0.05);padding:2px 4px;border-radius:4px;cursor:pointer" title="Click to copy full ID: ${s.id}" onclick="event.stopPropagation();navigator.clipboard.writeText('${s.id}');log('📋 Copied Node ID: ' + '${s.id}')">ID: ${s.id.slice(0,8)}... 📋</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
+        <span style="color:var(--muted);font-size:10px">p.${s.page_number||'?'}</span>
+        <button class="btn btn-outline btn-sm" style="padding:2px 6px;font-size:10px;border-color:rgba(108,99,255,0.4)" onclick="autoDiff('${s.id}')">🔀 Diff</button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+function autoDiff(nodeId) {
+  document.getElementById('diffNodeId').value = nodeId;
+  document.getElementById('diffHint').style.display = 'none';
+  switchTab('diff');
+  doDiff();
+}
+
+function selectNode(id, heading){
+  if(selectedNodes.find(n=>n.id===id)) return;
+  selectedNodes.push({id, heading: heading.trim()});
+  renderChips();
+  document.getElementById('statNodes').textContent = selectedNodes.length;
+}
+
+function removeNode(id){ selectedNodes=selectedNodes.filter(n=>n.id!==id); renderChips(); document.getElementById('statNodes').textContent=selectedNodes.length||'—'; }
+
+function renderChips(){
+  document.getElementById('selChips').innerHTML = selectedNodes.map(n=>`
+    <span class="sel-chip">${n.heading.slice(0,22)} <button onclick="removeNode('${n.id}')">×</button></span>`).join('');
+}
+
+async function ingestDoc(){
+  const file = document.getElementById('pdfFile').files[0];
+  const name = document.getElementById('docName').value.trim();
+  if(!file||!name){ alert('Please select a PDF and enter a document name.'); return; }
+  log(`Ingesting "${name}"...`);
+  const fd = new FormData(); fd.append('file', file);
+  const r = await fetch(`${API}/documents/${encodeURIComponent(name)}/ingest`,{method:'POST',body:fd});
+  const data = await r.json();
+  log(`✅ Ingested! ${data.node_count} nodes, version ${data.version_number}`);
+  loadDocs();
+}
+
+async function doSearch(){
+  if(!selectedDoc){ alert('Select a document first.'); return; }
+  const q = document.getElementById('searchQ').value.trim();
+  if(!q) return;
+  const results = await req('GET',`/documents/${selectedDoc.document_id}/search?q=${encodeURIComponent(q)}`);
+  const el = document.getElementById('sectionList');
+  document.getElementById('sectionCount').textContent = `(${results.length} results for "${q}")`;
+  if(!results.length){ el.innerHTML='<div style="color:var(--muted);font-size:13px">No results found.</div>'; return; }
+  el.innerHTML = `<div class="section-list">${results.map(s=>`
+    <div class="section-item" style="display:flex;justify-content:space-between;align-items:center" onclick="selectNode('${s.id}','${(s.numbering_label||'')+' '+s.heading}')">
+      <div>
+        <span class="num">${s.numbering_label||'§'}</span>${s.heading}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center" onclick="event.stopPropagation()">
+        <span style="color:var(--muted);font-size:10px">p.${s.page_number||'?'}</span>
+        <button class="btn btn-outline btn-sm" style="padding:2px 6px;font-size:10px;border-color:rgba(108,99,255,0.4)" onclick="autoDiff('${s.id}')">🔀 Diff</button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+async function createSelection(showAlert = true){
+  if(!selectedNodes.length){ alert('Click sections to add them to your selection first.'); return null; }
+  if(!selectedDoc){ alert('Select a document first.'); return null; }
+  const name = document.getElementById('selName').value.trim() || 'my-selection';
+  const data = await req('POST','/selections',{name, document_id:selectedDoc.document_id, node_ids:selectedNodes.map(n=>n.id)});
+  document.getElementById('genSelId').value = data.id;
+  log(`✅ Selection created: ${data.id}`);
+  if (showAlert) {
+    alert(`Selection created!\nID: ${data.id}\n\nGo to Generate tab to create test cases.`);
+  }
+  return data.id;
+}
+
+async function autoGenerate(){
+  if(!selectedNodes.length){ alert('Please click/select at least one section from the list first.'); return; }
+  const btn = document.getElementById('autoGenBtn');
+  const oldText = btn.textContent;
+  btn.innerHTML = '<span class="loading"></span> Generating...';
+  btn.disabled = true;
+
+  try {
+    log('1. Creating selection automatically...');
+    const selId = await createSelection(false);
+    if (!selId) {
+      btn.textContent = oldText;
+      btn.disabled = false;
+      return;
+    }
+
+    log(`2. Requesting test generation for Selection ID: ${selId}`);
+    const data = await req('POST','/generate',{selection_id:selId, force_regenerate:true});
+    lastGenId = data.id;
+    
+    document.getElementById('genIdInput').value = data.id;
+    document.getElementById('statGens').textContent = data.test_cases?.length || 0;
+    
+    log(`✅ Generated ${data.test_cases?.length} test cases!`);
+    renderTestCases(data);
+    switchTab('results');
+  } catch(e) {
+    log(`❌ Error during generation: ${e.message}`);
+    alert(`Generation failed: ${e.message}`);
+  } finally {
+    btn.textContent = oldText;
+    btn.disabled = false;
+  }
+}
+
+async function generate(){
+  const selId = document.getElementById('genSelId').value.trim();
+  if(!selId){ alert('Enter or create a Selection ID first.'); return; }
+  const force = document.getElementById('forceRegen').checked;
+  const btn = document.getElementById('genBtn');
+  btn.innerHTML='<span class="loading"></span> Generating...'; btn.disabled=true;
+  log(`Calling /generate for selection ${selId.slice(0,8)}...`);
+  try{
+    const data = await req('POST','/generate',{selection_id:selId, force_regenerate:force});
+    lastGenId = data.id;
+    document.getElementById('genIdInput').value = data.id;
+    document.getElementById('statGens').textContent = data.test_cases?.length || 0;
+    log(`✅ Done! status=${data.status} test_cases=${data.test_cases?.length} reused=${data.reused_existing}`);
+    renderTestCases(data);
+    switchTab('results');
+  } catch(e){ log(`❌ Error: ${e.message}`); }
+  btn.innerHTML='⚡ Generate Test Cases'; btn.disabled=false;
+}
+
+async function loadGeneration(){
+  const id = document.getElementById('genIdInput').value.trim();
+  if(!id) return;
+  const data = await req('GET',`/generations/${id}`);
+  renderTestCases(data);
+}
+
+function renderTestCases(data){
+  const el = document.getElementById('tcList');
+  if(!data || data.detail){ el.innerHTML=`<div style="color:var(--danger)">Error: ${data?.detail||'Unknown'}</div>`; return; }
+  const statusBadge = `<span class="badge badge-${data.status}">${data.status.toUpperCase()}</span>`;
+  const reused = data.reused_existing ? `<span class="badge" style="background:rgba(108,99,255,.15);color:#9c96ff">CACHED</span>` : '';
+  let html = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
+    ${statusBadge} ${reused}
+    <span style="font-size:12px;color:var(--muted)">${data.created_at?.split('T')[0]}</span>
+    <span style="font-size:11px;color:var(--muted);margin-left:auto">ID: ${data.id}</span>
+  </div>`;
+  if(data.error) html += `<div class="alert alert-warn" style="margin-bottom:12px">⚠ ${data.error}</div>`;
+  if(data.source_node_status?.length){
+    html += `<div style="margin-bottom:16px"><h2 style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px">Source Nodes</h2>`;
+    html += data.source_node_status.map(s=>`
+      <div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span class="badge badge-${s.status}">${s.status}</span>
+        <span style="font-size:13px">${s.heading}</span>
+        ${s.diff_summary?`<span style="font-size:11px;color:var(--warn)">→ ${s.diff_summary}</span>`:''}
+      </div>`).join('');
+    html += '</div>';
+  }
+  if(!data.test_cases?.length){ html += '<div style="color:var(--muted);font-size:13px">No test cases generated.</div>'; el.innerHTML=html; return; }
+  html += `<h2 style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin-bottom:12px">${data.test_cases.length} Test Cases</h2>`;
+  html += data.test_cases.map((tc,i)=>`
+    <div class="tc-card">
+      <div class="tc-title">
+        <span>#${i+1} ${tc.title}</span>
+        <span class="badge badge-${tc.severity}">${tc.severity}</span>
+      </div>
+      ${tc.preconditions?`<div class="tc-section"><strong>Preconditions</strong>${tc.preconditions}</div>`:''}
+      <div class="tc-section"><strong>Steps</strong>
+        <ol class="steps-list">${tc.steps.map(s=>`<li>${s}</li>`).join('')}</ol>
+      </div>
+      <div class="tc-section"><strong>Expected Result</strong>${tc.expected_result}</div>
+    </div>`).join('');
+  el.innerHTML = html;
+}
+
+async function doDiff(){
+  const nodeId = document.getElementById('diffNodeId').value.trim();
+  if(!nodeId){ alert('Enter a Node ID.'); return; }
+  const toV = document.getElementById('diffToVersion').value.trim();
+  const url = `/nodes/${nodeId}/diff${toV?`?to_version=${toV}`:''}`;
+  const data = await req('GET', url);
+  const el = document.getElementById('diffResult');
+  if(data.detail){ el.innerHTML=`<div style="color:var(--danger)">${data.detail}</div>`; return; }
+  const chg = data.changed;
+  el.innerHTML = `
+    <div class="diff-box ${chg?'diff-changed':''}">
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+        <span class="badge ${chg?'badge-stale':'badge-current'}">${chg?'CHANGED':'UNCHANGED'}</span>
+        <span style="font-size:12px;color:var(--muted)">v${data.from_version} → v${data.to_version}</span>
+      </div>
+      <div style="font-size:13px;margin-bottom:8px"><strong>Logical Key:</strong> <span style="color:var(--muted);font-size:11px">${data.logical_key}</span></div>
+      ${chg?`<div style="padding:10px;background:rgba(245,166,35,.08);border-radius:6px;font-size:13px">
+        <strong>Change Summary:</strong><br><span style="color:var(--warn)">${data.summary}</span>
+      </div>`:'<div style="color:var(--success);font-size:13px">✓ Content is identical in both versions.</div>'}
+      <div style="margin-top:12px;font-size:11px;color:var(--muted)">
+        Hash v${data.from_version}: ${data.from_content_hash?.slice(0,16)}...<br>
+        Hash v${data.to_version}: ${data.to_content_hash?.slice(0,16)}...
+      </div>
+    </div>`;
+}
+
+function switchTab(name){
+  document.querySelectorAll('.tab,.tab-content').forEach(el=>{el.classList.remove('active')});
+  document.querySelector(`[onclick="switchTab('${name}')"]`).classList.add('active');
+  document.getElementById(`tab-${name}`).classList.add('active');
+}
+
+// Init
+checkStatus();
+loadDocs();
+setInterval(checkStatus, 5000);
+</script>
+</body>
+</html>

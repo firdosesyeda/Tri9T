@@ -3,8 +3,8 @@
 ## 0. A note on the input data
 
 The assignment references a `data/` package (`ct200_manual.pdf`,
-`ct200_manual_v2.pdf`) that was not provided to me — only the assignment
-brief. I built a synthetic stand-in manual for the fictional CT-200
+`ct200_manual_v2.pdf`) that was not provided — only the assignment brief.
+I built a synthetic stand-in manual for the fictional CT-200
 (`scripts/generate_manual_pdfs.py`) that deliberately contains the
 structural irregularities the brief calls out (duplicate headings,
 unnumbered heading, numbering gaps, tables, a page break mid-section) plus a
@@ -111,11 +111,10 @@ appeared, with parsed row data in `table_data_json`.
    caption *text*, styled identically to body text) — this is realistic for
    plenty of real manuals where a figure reference exists but the actual
    image object is missing or wasn't OCR'd. The parser preserves the
-   caption text as part of the enclosing section's body. I did also wire up
-   a code path that inspects `page.images` and would create
-   `node_type="figure"` children for real embedded raster images — **this
-   path is untested**, because nothing in the available data exercises it.
-   Documented here rather than silently shipped as if it were verified.
+   caption text as part of the enclosing section's body. A code path that
+   inspects `page.images` and would create `node_type="figure"` children
+   for real embedded raster images exists but is **untested** — documented
+   here rather than silently shipped as if it were verified.
 6. **Body text spanning a page break**. A forced page break sits in the
    middle of the fixture; block extraction is per-page but heading/body
    accumulation state (the open-heading stack) persists across the page
@@ -153,12 +152,10 @@ the title's size from the rank before assigning levels.
   images in the available data) — see item 5 above.
 - **Heading detection is purely font-driven**: a document that renders a
   heading in the *same* size/weight as body text (e.g. using only color or
-  indentation to distinguish it) would not be detected at all. This is a
-  real limitation for documents with inconsistent typesetting discipline.
+  indentation to distinguish it) would not be detected at all.
 - **Line-grouping tolerance** (rounding to 2pt) assumes a normal
-  single-column layout; a genuinely multi-column PDF would interleave
-  columns left-to-right by vertical position and produce garbled reading
-  order. Not handled.
+  single-column layout; a genuinely multi-column PDF would produce garbled
+  reading order. Not handled.
 
 ---
 
@@ -176,8 +173,8 @@ the title's size from the rank before assigning levels.
   not, so each instance matches only its own true counterpart.
 - **Pass 2 (fuzzy)**: for anything left unmatched (typically because a
   heading was reworded), score every remaining same-`node_type` candidate
-  with a weighted blend — 0.7 x token_sort_ratio(own heading text) +
-  0.3 x token_sort_ratio(parent heading text) — and accept the
+  with a weighted blend — 0.7 × token_sort_ratio(own heading text) +
+  0.3 × token_sort_ratio(parent heading text) — and accept the
   highest-scoring candidate above a 75-point threshold, consumed greedily
   in descending-score order (not a global optimal assignment — see failure
   modes). This is what catches "Cuff Placement" becoming "Cuff Fitting &
@@ -185,8 +182,7 @@ the title's size from the rank before assigning levels.
   the identical-parent bonus pushes it to ~82).
 - Anything from the previous version left unmatched after both passes is
   implicitly "removed as of this version" — not carried forward, but still
-  fully queryable via its original version's node rows (nothing is
-  deleted).
+  fully queryable via its original version's node rows (nothing is deleted).
 
 **Why this over a pure content-hash match or a pure fuzzy-everything
 match?** A pure hash match can't detect *any* rename (hash changes the
@@ -208,9 +204,7 @@ fallback for the harder "structure moved" case.
   sections both get reworded to headings that happen to be similar to *each
   other's* new text, the higher-scoring pairing wins first and could in
   theory steal a match that "belongs" to the other node. Mitigated by the
-  parent-heading bonus (siblings share a parent, so this specific
-  degenerate case is actually still disambiguated by other means most of
-  the time) but not eliminated in the general case.
+  parent-heading bonus but not eliminated in the general case.
 - Moving a *subtree* to a different parent (not just renaming a heading) is
   indistinguishable, by this matcher, from "delete old subtree, add new
   identical-looking subtree elsewhere" unless the leaf-level fuzzy pass
@@ -218,51 +212,115 @@ fallback for the harder "structure moved" case.
 
 ---
 
-## 4. LLM prompt design + structured-output / retry strategy
+## 4. LLM integration — multi-provider design + prompt + retry strategy
 
-(`app/llm_client.py`)
+(`app/llm_client.py`, `app/config.py`)
 
-- **Prompt**: a system prompt framing the model as a QA engineer for a
-  regulated home medical device, instructing 3-5 concrete/executable test
-  cases, explicitly telling it *not* to invent numeric thresholds or error
-  codes beyond what the excerpt supports (mitigates hallucinated safety
-  claims in a medical-device context), and specifying the exact JSON shape
-  to return with no markdown fences or commentary.
-- **Structured-output validation**: the raw response is fence-stripped
-  defensively (models routinely ignore "no markdown fences" instructions),
-  `json.loads`'d, then validated against a Pydantic model
-  (`schemas.TestCaseList` -> `TestCase` with required `steps`/
-  `expected_result`, and a `severity` validator that coerces anything
-  outside the allowed enum to `"medium"` rather than rejecting the whole
-  response over one bad enum value — a deliberately lenient field-level
-  fallback vs. a strict all-or-nothing one).
-- **Retry policy**: on `JSONDecodeError` or `ValidationError`, one
-  corrective follow-up turn is appended to the conversation quoting the
-  actual validation error and re-asking for corrected JSON-only output, up
-  to `LLM_MAX_RETRIES` (default 2) attempts total.
-- **On exhausted retries**: the generation is persisted with
-  `status="failed"` and the validation error — not silently dropped, not
-  papered over with fabricated test cases, and not a bare 500 that loses
-  the fact an attempt happened. It's fully visible via the retrieval API
-  (`GET /generations?selection_id=...`), because per the assignment's own
-  framing, "a correct staleness/failure state nobody can query for is not a
-  finished feature."
-- **Resubmission policy** ("what happens if the same selection is submitted
-  twice"): idempotent by default, keyed on a `dedup_key` = hash of
-  `(selection_id, sorted logical_key:content_hash pairs)`. Since a
-  selection is version-pinned and immutable after creation, this key never
-  changes for a given selection, so a plain resubmission returns the
-  cached `status="ok"` generation instead of re-spending an LLM call on a
-  no-op. **Failed generations are deliberately excluded from the dedup
-  cache** — a transient LLM/API failure shouldn't permanently block future
-  attempts the way caching a real result would. `force_regenerate=true`
-  bypasses the cache entirely and creates a new generation record, keeping
-  full history (old generations are never deleted), retrievable by
-  `selection_id`.
+### Multi-provider dispatcher
+
+The LLM client is provider-agnostic. A single `_call_llm(messages)` dispatcher
+routes to the active backend based on the `LLM_PROVIDER` environment variable:
+
+| Provider | Environment variable | Default model |
+|---|---|---|
+| `groq` *(default)* | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` |
+
+All three providers share the same retry/validation pipeline beneath the
+dispatcher, so test mocks that patch `_call_llm` are automatically
+provider-agnostic — no test needs to know which provider is active.
+
+**Groq is the production default** because it provides the Llama 3.3 70B
+Versatile model free of charge at high speed, making it well-suited for a
+local development environment without incurring API costs.
+
+### API key guard
+
+Before making any LLM call, the client checks that the active provider's key
+is set and non-empty; if not, it raises `LLMGenerationError` immediately with
+a clear message rather than letting the HTTP request fail with an unhelpful
+auth error. This means `/generate` returns a `status: "failed"` generation
+record (not a 500) even when no key is configured.
+
+### Prompt design
+
+A system prompt frames the model as a QA engineer for a regulated home
+medical device, instructing 3–5 concrete/executable test cases, explicitly
+telling it *not* to invent numeric thresholds or error codes beyond what the
+excerpt supports (mitigates hallucinated safety claims in a medical-device
+context), and specifying the exact JSON shape to return with no markdown
+fences or commentary.
+
+### Structured-output validation
+
+The raw response is fence-stripped defensively (models routinely ignore
+"no markdown fences" instructions), `json.loads`'d, then validated against a
+Pydantic model (`schemas.TestCaseList` → `TestCase` with required
+`steps`/`expected_result`, and a `severity` validator that coerces anything
+outside the allowed enum to `"medium"` rather than rejecting the whole
+response over one bad enum value — a deliberately lenient field-level
+fallback vs. a strict all-or-nothing one).
+
+### Retry policy
+
+On `JSONDecodeError` or `ValidationError`, one corrective follow-up turn is
+appended to the conversation quoting the actual validation error and re-asking
+for corrected JSON-only output, up to `LLM_MAX_RETRIES` (default 2) attempts
+total. On exhausted retries: the generation is persisted with `status="failed"`
+and the validation error — not silently dropped, not papered over with
+fabricated test cases, and not a bare 500 that loses the fact an attempt
+happened.
+
+### Resubmission / idempotency policy
+
+Idempotent by default, keyed on a `dedup_key` = hash of
+`(selection_id, sorted logical_key:content_hash pairs)`. Since a selection is
+version-pinned and immutable after creation, this key never changes for a
+given selection, so a plain resubmission returns the cached `status="ok"`
+generation instead of re-spending an LLM call on a no-op. **Failed
+generations are deliberately excluded from the dedup cache** — a transient
+LLM/API failure shouldn't permanently block future attempts. `force_regenerate=true`
+bypasses the cache entirely and creates a new generation record, keeping full
+history (old generations are never deleted).
+
+### Rate-limit handling
+
+HTTP 429 responses from any provider are caught explicitly and surfaced as
+`LLMGenerationError` with a clear message instead of a confusing JSON parse
+error.
 
 ---
 
-## 5. What I'd do differently with more time
+## 5. Dashboard UI
+
+(`dashboard.html`, served at `GET /`)
+
+A single-file interactive dashboard is served directly by FastAPI at `/`, so
+no separate frontend build step or static server is required. Key design
+decisions:
+
+- **Zero manual ID copy-paste**: the dashboard is designed so the user never
+  needs to know or copy any internal ID (document ID, node ID, selection ID,
+  generation ID). The "⚡ Auto Generate Test Cases" button in the sidebar
+  automatically creates a selection from the user's chosen sections and
+  triggers generation in one click. The "🔀 Diff" button next to each section
+  automatically loads the diff view for that node without requiring the user
+  to locate or paste a Node ID.
+- **Auto-tab switching**: after generation, the dashboard automatically
+  switches to the "Test Cases" tab; after clicking a Diff button, it
+  automatically switches to the "Diff" tab.
+- **CORS configured**: `CORSMiddleware` is registered in `app/main.py` to
+  allow the dashboard to call the API even when loaded from a `file://` URL
+  (useful for local development before the `/` route was added).
+- **`document_id` field consistency**: the `GET /documents` endpoint returns
+  `document_id` (not `id`) for document objects; the dashboard JavaScript
+  correctly uses `d.document_id` throughout (a bug where `d.id` was used
+  instead was identified and fixed).
+
+---
+
+## 6. What I'd do differently with more time
 
 - Replace the greedy fuzzy-match consumption in `versioning.py` with a
   proper optimal-assignment solve (e.g. Hungarian algorithm over the score
@@ -280,10 +338,12 @@ fallback for the harder "structure moved" case.
   since the latter silently no-ops on schema changes to existing tables
   rather than erroring — fine for a from-scratch assignment DB, not fine
   for anything with real data in it already.
+- Add streaming support to the LLM client so long generations render
+  progressively in the dashboard rather than blocking until completion.
 
 ---
 
-## 6. Decision log (required)
+## 7. Decision log (required)
 
 **1. What's the one part of this system most likely to silently give wrong
 results without erroring? How would you catch it?**
@@ -315,8 +375,8 @@ thing to break in production would be concurrent write loss/corruption the
 moment this runs behind more than one uvicorn worker process (each with its
 own in-memory lock that doesn't coordinate with the others) — i.e. exactly
 what a normal production ASGI deployment looks like. The real fix is what
-section 5 already names: swap it for actual MongoDB, where this is a
-solved problem.
+section 6 already names: swap it for actual MongoDB, where this is a solved
+problem.
 
 **3. Name one input (to your parser, your versioning matcher, or your LLM
 call) that you did not handle, and what your system does when it sees it.**
@@ -332,3 +392,13 @@ content isn't lost, but the hierarchy is wrong and nothing surfaces that.
 This is the same class of risk named in decision-log item 1 (silent
 wrongness, not a crash), just at the parsing stage instead of the
 versioning stage.
+
+**4. Why Groq / Llama 3.3 instead of the originally-planned Anthropic Claude?**
+
+The Anthropic API key provided during development had exhausted its credits,
+and Anthropic's free tier is not available without a valid payment method.
+Groq provides Llama 3.3 70B Versatile free of charge with generous rate
+limits, making it the practical choice for a local development and evaluation
+environment. The system is architected for easy provider swapping — setting
+`LLM_PROVIDER=anthropic` and a valid `ANTHROPIC_API_KEY` reverts to the
+original design with no code changes.
